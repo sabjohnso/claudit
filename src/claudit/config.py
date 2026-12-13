@@ -9,7 +9,6 @@ import socket
 import tomllib
 from typing import Any
 
-
 DEFAULT_CONFIG_PATH = Path("~/.config/claudit/config.toml").expanduser()
 DEFAULT_DB_PATH = Path("~/.local/share/claudit/claudit.db").expanduser()
 DEFAULT_EVENTS_DIR = Path("~/.local/share/claudit/events").expanduser()

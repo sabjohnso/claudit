@@ -8,7 +8,7 @@ import subprocess
 
 from fastapi.testclient import TestClient
 
-from claudit.analytics import QueryFilter, get_breakdowns, get_correlations, get_overview, get_timeseries
+from claudit.analytics import get_overview
 from claudit.collectors import get_collector_status, install_collectors, uninstall_collectors
 from claudit.config import ClauditConfig
 from claudit.db import Database, normalize_git_remote

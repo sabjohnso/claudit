@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
+import contextlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import hashlib
 import json
 import os
@@ -49,18 +50,20 @@ class _RepoCache:
         self._cache: dict[str, tuple[Path | None, str | None, str | None, str | None, RepoConfig]] = {}
         self.discovered: dict[str, tuple[Path, str, str | None]] = {}  # repo_key -> (root, display, remote)
 
-    def resolve(self, path_str: str | None) -> tuple[Path | None, str | None, str | None, str | None, RepoConfig]:
+    def resolve(
+        self, path_str: str | None
+    ) -> tuple[Path | None, str | None, str | None, str | None, RepoConfig]:
         if not path_str:
             return None, None, None, None, RepoConfig()
         if path_str in self._cache:
             return self._cache[path_str]
 
         # Fast path: check if path lies under an already-discovered git repo root (avoids git subprocesses)
-        for repo_key, (root, display, remote) in self.discovered.items():
-            root_str = str(root)
+        for rk, (r_root, r_display, r_remote) in self.discovered.items():
+            root_str = str(r_root)
             if path_str == root_str or path_str.startswith(root_str + "/"):
-                rc = self.cfg.repo_config_for(repo_key, root)
-                res = (root, repo_key, display, remote, rc)
+                rc = self.cfg.repo_config_for(rk, r_root)
+                res = (r_root, rk, r_display, r_remote, rc)
                 self._cache[path_str] = res
                 return res
 
@@ -221,9 +224,8 @@ def _parse_jsonl_file(
                     continue
             elif not is_asst:
                 is_sys_compact = (
-                    (b'"type":"system"' in raw_bytes or b'"type": "system"' in raw_bytes)
-                    and b"compact" in raw_bytes
-                )
+                    b'"type":"system"' in raw_bytes or b'"type": "system"' in raw_bytes
+                ) and b"compact" in raw_bytes
                 is_summary = b'"type":"summary"' in raw_bytes or b'"type": "summary"' in raw_bytes
                 if not (is_sys_compact or is_summary):
                     continue
@@ -281,7 +283,11 @@ def _parse_jsonl_file(
             elif entry_type == "assistant" and isinstance(msg, dict):
                 req_id = obj.get("requestId") or msg.get("id") or obj.get("uuid")
                 if req_id:
-                    req_key = f"{agent_id}:{req_id}" if is_subagent and not str(req_id).startswith("req_") else str(req_id)
+                    req_key = (
+                        f"{agent_id}:{req_id}"
+                        if is_subagent and not str(req_id).startswith("req_")
+                        else str(req_id)
+                    )
                     u = _extract_usage(msg.get("usage"))
                     prev = api_calls.get(req_key)
                     if prev is None:
@@ -323,7 +329,8 @@ def _parse_jsonl_file(
                         if tid in tool_events:
                             continue
                         tname = str(block.get("name") or "unknown")
-                        inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+                        raw_inp = block.get("input")
+                        tool_inp: dict[str, Any] = raw_inp if isinstance(raw_inp, dict) else {}
 
                         ev: dict[str, Any] = {
                             "tool_use_id": tid,
@@ -346,11 +353,13 @@ def _parse_jsonl_file(
                         }
 
                         if tname in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-                            fpath = inp.get("file_path") or inp.get("notebook_path")
+                            fpath = tool_inp.get("file_path") or tool_inp.get("notebook_path")
                             if isinstance(fpath, str) and fpath:
                                 ev["target_path"] = fpath
                                 # Resolve repo for target file if different from cwd
-                                f_root, f_repo_key, _fd, _fr, f_rc = repo_cache.resolve(str(Path(fpath).parent))
+                                f_root, f_repo_key, _fd, _fr, f_rc = repo_cache.resolve(
+                                    str(Path(fpath).parent)
+                                )
                                 use_root = f_root or repo_root
                                 use_repo_key = f_repo_key or repo_key
                                 use_rc = f_rc if f_root else repo_cfg
@@ -360,15 +369,15 @@ def _parse_jsonl_file(
 
                                 text_to_analyze = ""
                                 if tname == "Write":
-                                    text_to_analyze = str(inp.get("content") or "")
+                                    text_to_analyze = str(tool_inp.get("content") or "")
                                     written_files_in_session.append((tid, fpath))
                                 elif tname == "Edit":
-                                    old_s = str(inp.get("old_string") or "")
-                                    new_s = str(inp.get("new_string") or "")
+                                    old_s = str(tool_inp.get("old_string") or "")
+                                    new_s = str(tool_inp.get("new_string") or "")
                                     text_to_analyze = diff_added_text(old_s, new_s)
                                 elif tname == "MultiEdit":
                                     parts = []
-                                    for ed in inp.get("edits") or []:
+                                    for ed in tool_inp.get("edits") or []:
                                         if isinstance(ed, dict):
                                             parts.append(
                                                 diff_added_text(
@@ -378,7 +387,7 @@ def _parse_jsonl_file(
                                             )
                                     text_to_analyze = "\n".join(p for p in parts if p)
                                 elif tname == "NotebookEdit":
-                                    text_to_analyze = str(inp.get("new_source") or "")
+                                    text_to_analyze = str(tool_inp.get("new_source") or "")
 
                                 stats = analyze_code_text(text_to_analyze, fpath, cfg, use_rc)
                                 ev["lines_total"] = stats.total_lines
@@ -404,7 +413,7 @@ def _parse_jsonl_file(
                                     ]
 
                         elif tname == "Bash":
-                            cmd = str(inp.get("command") or "")
+                            cmd = str(tool_inp.get("command") or "")
                             bash_info = analyze_bash_command(cmd)
                             if bash_info.is_temp_script:
                                 ev["is_temp_script"] = 1
@@ -416,7 +425,7 @@ def _parse_jsonl_file(
                                 removed_paths_in_session.add(rp)
                                 removed_paths_in_session.add(Path(rp).name)
                         elif tname in ("Read", "Glob", "Grep", "LSP"):
-                            tp = inp.get("file_path") or inp.get("path")
+                            tp = tool_inp.get("file_path") or tool_inp.get("path")
                             if isinstance(tp, str):
                                 ev["target_path"] = tp
 
@@ -430,20 +439,22 @@ def _parse_jsonl_file(
     # Reconcile files written and deleted within the same session -> temporary scripts!
     if removed_paths_in_session and written_files_in_session:
         for tid, fpath in written_files_in_session:
-            ev = tool_events.get(tid)
-            if not ev or ev["is_temp_script"]:
+            ev_hit = tool_events.get(tid)
+            if not ev_hit or ev_hit["is_temp_script"]:
                 continue
             fname = Path(fpath).name
             if fpath in removed_paths_in_session or fname in removed_paths_in_session:
-                moved = ev["prod_lines"] + ev["test_lines"] + ev["doc_lines"] + ev["config_lines"]
-                ev["temp_lines"] += moved
-                ev["prod_lines"] = 0
-                ev["test_lines"] = 0
-                ev["doc_lines"] = 0
-                ev["config_lines"] = 0
-                ev["file_category"] = "temp"
-                ev["is_temp_script"] = 1
-                ev["temp_reason"] = "created_and_deleted"
+                moved = (
+                    ev_hit["prod_lines"] + ev_hit["test_lines"] + ev_hit["doc_lines"] + ev_hit["config_lines"]
+                )
+                ev_hit["temp_lines"] += moved
+                ev_hit["prod_lines"] = 0
+                ev_hit["test_lines"] = 0
+                ev_hit["doc_lines"] = 0
+                ev_hit["config_lines"] = 0
+                ev_hit["file_category"] = "temp"
+                ev_hit["is_temp_script"] = 1
+                ev_hit["temp_reason"] = "created_and_deleted"
                 # Remove from written_lines so it isn't double-counted alongside tool_events.temp_lines
                 written_lines_by_tool.pop(tid, None)
 
@@ -568,7 +579,7 @@ def ingest_plugin_history(
                         continue
                     version = ver_dir.name
                     try:
-                        mtime = datetime.fromtimestamp(ver_dir.stat().st_mtime, tz=timezone.utc)
+                        mtime = datetime.fromtimestamp(ver_dir.stat().st_mtime, tz=UTC)
                         snap_at = mtime.isoformat(timespec="seconds").replace("+00:00", "Z")
                     except Exception:
                         continue
@@ -589,10 +600,8 @@ def ingest_plugin_history(
     st_hash = hashlib.sha256(settings_file.read_bytes()).hexdigest()[:16] if settings_file.is_file() else None
     default_model = None
     if settings_file.is_file():
-        try:
+        with contextlib.suppress(Exception):
             default_model = json.loads(settings_file.read_text(encoding="utf-8")).get("model")
-        except Exception:
-            pass
     if cm_hash or st_hash:
         row = conn.execute(
             """
@@ -655,10 +664,16 @@ def ingest_collector_events(
                     model = model.get("id") or model.get("display_name")
 
                 five_pct = ev.get("five_hour_pct") if "five_hour_pct" in ev else fh.get("used_percentage")
-                five_rst = ev.get("five_hour_resets_at") if "five_hour_resets_at" in ev else fh.get("resets_at")
+                five_rst = (
+                    ev.get("five_hour_resets_at") if "five_hour_resets_at" in ev else fh.get("resets_at")
+                )
                 seven_pct = ev.get("seven_day_pct") if "seven_day_pct" in ev else sd.get("used_percentage")
-                seven_rst = ev.get("seven_day_resets_at") if "seven_day_resets_at" in ev else sd.get("resets_at")
-                ctx_pct = ev.get("context_used_pct") if "context_used_pct" in ev else ctx.get("used_percentage")
+                seven_rst = (
+                    ev.get("seven_day_resets_at") if "seven_day_resets_at" in ev else sd.get("resets_at")
+                )
+                ctx_pct = (
+                    ev.get("context_used_pct") if "context_used_pct" in ev else ctx.get("used_percentage")
+                )
 
                 conn.execute(
                     """
@@ -804,7 +819,7 @@ def ingest_claude_logs(
         discovered_all: dict[str, tuple[str, str, str | None]] = {}
         uncommitted = 0
 
-        def _iter_parsed():
+        def _iter_parsed() -> Iterator[tuple[str, int, int, dict[str, Any] | None, str | None]]:
             if total_to_parse >= 16:
                 workers = min(os.cpu_count() or 4, 16)
                 with ProcessPoolExecutor(

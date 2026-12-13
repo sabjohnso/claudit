@@ -38,11 +38,7 @@ def _bin_dir(cfg: ClauditConfig) -> Path:
 def _statusline_script_content(cfg: ClauditConfig, delegate_cmd: str | None) -> str:
     events_dir = str(cfg.events_dir)
     machine_id = cfg.machine_id
-    delegate_block = (
-        f'printf "%s" "$payload" | {delegate_cmd}'
-        if delegate_cmd
-        else ":"
-    )
+    delegate_block = f'printf "%s" "$payload" | {delegate_cmd}' if delegate_cmd else ":"
     return f"""#!/usr/bin/env bash
 # Managed by claudit — wraps Claude Code statusLine to log 5h/7d rate limits & context usage.
 # Original command: {delegate_cmd or "(none)"}
@@ -199,7 +195,7 @@ def get_collector_status(cfg: ClauditConfig) -> CollectorStatus:
                     sl_installed = True
             hooks = (sdata.get("hooks") or {}).get("SessionStart") or []
             for group in hooks:
-                for h in (group.get("hooks") or []):
+                for h in group.get("hooks") or []:
                     if str(sh_script) in str(h.get("command") or ""):
                         sh_installed = True
         except Exception:

@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 import platform
 import re
 import socket
 import sqlite3
 import subprocess
-from typing import Iterator
 
 SCHEMA_VERSION = 1
 
@@ -228,7 +228,7 @@ CREATE INDEX IF NOT EXISTS idx_plugin_snaps_ts ON plugin_snapshots(snapshot_at);
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def normalize_git_remote(url: str) -> str:
@@ -269,10 +269,7 @@ def resolve_git_repo(path: Path, machine_id: str) -> tuple[Path | None, str | No
         if len(out_lines) < 2:
             return None, None, None, None
         common_dir = Path(out_lines[0])
-        if not common_dir.is_absolute():
-            common_dir = (target / common_dir).resolve()
-        else:
-            common_dir = common_dir.resolve()
+        common_dir = (target / common_dir).resolve() if not common_dir.is_absolute() else common_dir.resolve()
         toplevel = Path(out_lines[1]).resolve()
         # Main repo root is parent of .git common dir when it ends in .git
         repo_root = common_dir.parent if common_dir.name == ".git" else toplevel

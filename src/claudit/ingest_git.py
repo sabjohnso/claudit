@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import re
 import sqlite3
@@ -156,7 +156,7 @@ def _scan_repo_commits(
 
         try:
             commit_dt = _parse_iso(committed_at_str)
-            committed_at_utc = commit_dt.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            committed_at_utc = commit_dt.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         except Exception:
             continue
 
@@ -174,21 +174,26 @@ def _scan_repo_commits(
         current_patch: list[str] = []
         skip_file = False
 
-        def _flush_file() -> None:
+        def _flush_file(
+            f_path: str | None,
+            f_patch: list[str],
+            f_skip: bool,
+            c_dt: datetime,
+        ) -> None:
             nonlocal prod_add, prod_del, test_add, test_del, doc_add, doc_del, other_add, other_del
-            if current_file is None or skip_file or not current_patch:
+            if f_path is None or f_skip or not f_patch:
                 return
             # Guard against giant generated files (>5000 changed lines in one file)
-            if len(current_patch) > 6000:
+            if len(f_patch) > 6000:
                 return
             cat, a_cnt, d_cnt, a_hashes, d_hashes = _classify_diff_patch(
-                current_patch, current_file, cfg, repo_cfg, repo_root
+                f_patch, f_path, cfg, repo_cfg, repo_root
             )
             if cat == "prod":
                 prod_add += a_cnt
                 prod_del += d_cnt
                 if a_hashes or d_hashes:
-                    churn_events.append((commit_dt, current_file, a_hashes, d_hashes))
+                    churn_events.append((c_dt, f_path, a_hashes, d_hashes))
             elif cat == "test":
                 test_add += a_cnt
                 test_del += d_cnt
@@ -201,7 +206,7 @@ def _scan_repo_commits(
 
         for ln in lines[diff_start_idx:]:
             if ln.startswith("diff --git "):
-                _flush_file()
+                _flush_file(current_file, current_patch, skip_file, commit_dt)
                 # diff --git a/foo b/foo
                 m = re.match(r"diff --git a/(.+) b/(.+)$", ln)
                 current_file = m.group(2) if m else None
@@ -209,10 +214,14 @@ def _scan_repo_commits(
                 skip_file = False
             elif ln.startswith("Binary files "):
                 skip_file = True
-            elif not skip_file and current_file is not None:
-                if ln.startswith(("+", "-")) and not ln.startswith(("+++", "---")):
-                    current_patch.append(ln)
-        _flush_file()
+            elif (
+                not skip_file
+                and current_file is not None
+                and ln.startswith(("+", "-"))
+                and not ln.startswith(("+++", "---"))
+            ):
+                current_patch.append(ln)
+        _flush_file(current_file, current_patch, skip_file, commit_dt)
 
         total_add = prod_add + test_add + doc_add + other_add
         total_del = prod_del + test_del + doc_del + other_del
@@ -301,7 +310,7 @@ def _compute_git_churn(
         for dt, rel_path, adds, _dels in events:
             if not adds:
                 continue
-            dt_utc = dt.astimezone(timezone.utc)
+            dt_utc = dt.astimezone(UTC)
             week_start = (dt_utc - timedelta(days=dt_utc.weekday())).date()
             week_end = week_start + timedelta(days=6)
             wkey = f"{week_start.isoformat()}|{week_end.isoformat()}"
@@ -414,7 +423,9 @@ def _evaluate_written_line_survival(
             if not is_tmp:
                 checked += 1
                 survived += surv
-        updates.append((surv, is_tmp, cfg.machine_id, row["session_id"], row["tool_use_id"], row["line_index"]))
+        updates.append(
+            (surv, is_tmp, cfg.machine_id, row["session_id"], row["tool_use_id"], row["line_index"])
+        )
 
     if updates:
         conn.executemany(

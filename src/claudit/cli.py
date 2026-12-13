@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
 from rich.table import Table
 import typer
 
@@ -38,7 +44,9 @@ app = typer.Typer(
     help="Audit, monitor, and evaluate Claude Code output, waste, churn, and ROI over time.",
     no_args_is_help=True,
 )
-collectors_app = typer.Typer(help="Manage opt-in live collectors (rate-limit statusline tap & SessionStart hook).")
+collectors_app = typer.Typer(
+    help="Manage opt-in live collectors (rate-limit statusline tap & SessionStart hook)."
+)
 config_app = typer.Typer(help="Inspect or initialize claudit configuration.")
 app.add_typer(collectors_app, name="collectors")
 app.add_typer(config_app, name="config")
@@ -68,8 +76,8 @@ def _fmt_pct(val: float | None) -> str:
 
 @app.command()
 def sync(
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml"),
-    db_path: Optional[Path] = typer.Option(None, "--db", help="Override SQLite DB path"),
+    config_file: Path | None = typer.Option(None, "--config", "-c", help="Path to config.toml"),
+    db_path: Path | None = typer.Option(None, "--db", help="Override SQLite DB path"),
     force: bool = typer.Option(False, "--force", help="Re-ingest all Claude JSONL files from scratch"),
     skip_git: bool = typer.Option(False, "--skip-git", help="Skip scanning git repos and churn"),
     since_days: int = typer.Option(180, "--since-days", help="Git history lookback window in days"),
@@ -130,17 +138,15 @@ def sync(
             raise typer.Exit(1)
         with console.status(f"[bold cyan]Pushing snapshot to {cfg.remote_url}..."):
             res = push_to_remote(db, cfg.remote_url, token=cfg.remote_token)
-        console.print(
-            f"[green]Pushed[/green] {res.get('uploaded_bytes', 0):,} bytes to {cfg.remote_url}"
-        )
+        console.print(f"[green]Pushed[/green] {res.get('uploaded_bytes', 0):,} bytes to {cfg.remote_url}")
 
 
 @app.command()
 def report(
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
-    db_path: Optional[Path] = typer.Option(None, "--db"),
-    since: Optional[str] = typer.Option(None, "--since", help="Start date (YYYY-MM-DD)"),
-    until: Optional[str] = typer.Option(None, "--until", help="End date (YYYY-MM-DD)"),
+    config_file: Path | None = typer.Option(None, "--config", "-c"),
+    db_path: Path | None = typer.Option(None, "--db"),
+    since: str | None = typer.Option(None, "--since", help="Start date (YYYY-MM-DD)"),
+    until: str | None = typer.Option(None, "--until", help="End date (YYYY-MM-DD)"),
     machine: list[str] = typer.Option([], "--machine", "-m", help="Filter by machine_id"),
     repo: list[str] = typer.Option([], "--repo", "-r", help="Filter by repo_key"),
     model: list[str] = typer.Option([], "--model", help="Filter by model"),
@@ -269,8 +275,8 @@ def report(
 @app.command()
 def merge(
     sources: list[Path] = typer.Argument(..., help="One or more SQLite .db files from other machines"),
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
-    db_path: Optional[Path] = typer.Option(None, "--db", help="Target SQLite DB path"),
+    config_file: Path | None = typer.Option(None, "--config", "-c"),
+    db_path: Path | None = typer.Option(None, "--db", help="Target SQLite DB path"),
 ) -> None:
     """Idempotently merge claudit SQLite databases from multiple machines."""
     cfg = load_config(config_file)
@@ -286,10 +292,10 @@ def merge(
 
 @app.command()
 def push(
-    to: Optional[str] = typer.Option(None, "--to", help="Remote claudit server URL (e.g. http://host:8420)"),
-    token: Optional[str] = typer.Option(None, "--token", help="Optional bearer token"),
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
-    db_path: Optional[Path] = typer.Option(None, "--db"),
+    to: str | None = typer.Option(None, "--to", help="Remote claudit server URL (e.g. http://host:8420)"),
+    token: str | None = typer.Option(None, "--token", help="Optional bearer token"),
+    config_file: Path | None = typer.Option(None, "--config", "-c"),
+    db_path: Path | None = typer.Option(None, "--db"),
 ) -> None:
     """Push this machine's SQLite snapshot to a remote claudit dashboard server."""
     cfg = load_config(config_file)
@@ -307,11 +313,15 @@ def push(
 
 @app.command()
 def serve(
-    host: str = typer.Option("127.0.0.1", "--host", "-H", help="Bind address (use 0.0.0.0 for remote access)"),
+    host: str = typer.Option(
+        "127.0.0.1", "--host", "-H", help="Bind address (use 0.0.0.0 for remote access)"
+    ),
     port: int = typer.Option(8420, "--port", "-p", help="Port number"),
-    token: Optional[str] = typer.Option(None, "--token", help="Optional bearer token protecting POST /api/ingest"),
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
-    db_path: Optional[Path] = typer.Option(None, "--db"),
+    token: str | None = typer.Option(
+        None, "--token", help="Optional bearer token protecting POST /api/ingest"
+    ),
+    config_file: Path | None = typer.Option(None, "--config", "-c"),
+    db_path: Path | None = typer.Option(None, "--db"),
 ) -> None:
     """Run the remote-viewable web dashboard and multi-machine ingest API."""
     import uvicorn
@@ -328,12 +338,14 @@ def serve(
         f"(DB: {cfg.db_path})"
     )
     if host == "0.0.0.0" and not ingest_token:
-        console.print("[yellow]Tip:[/yellow] set --token or CLAUDIT_REMOTE_TOKEN to protect POST /api/ingest.")
+        console.print(
+            "[yellow]Tip:[/yellow] set --token or CLAUDIT_REMOTE_TOKEN to protect POST /api/ingest."
+        )
     uvicorn.run(fastapi_app, host=host, port=port, log_level="info")
 
 
 @collectors_app.command("status")
-def collectors_status(config_file: Optional[Path] = typer.Option(None, "--config", "-c")) -> None:
+def collectors_status(config_file: Path | None = typer.Option(None, "--config", "-c")) -> None:
     """Show whether live rate-limit and plugin-snapshot collectors are installed."""
     cfg = load_config(config_file)
     st = get_collector_status(cfg)
@@ -359,8 +371,10 @@ def collectors_status(config_file: Optional[Path] = typer.Option(None, "--config
 
 @collectors_app.command("install")
 def collectors_install(
-    dry_run: bool = typer.Option(False, "--dry-run", help="Preview changes without modifying ~/.claude/settings.json"),
-    config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Preview changes without modifying ~/.claude/settings.json"
+    ),
+    config_file: Path | None = typer.Option(None, "--config", "-c"),
 ) -> None:
     """Install lightweight opt-in statusLine tap & SessionStart hook (backs up settings.json first)."""
     cfg = load_config(config_file)
@@ -372,7 +386,7 @@ def collectors_install(
 
 
 @collectors_app.command("uninstall")
-def collectors_uninstall(config_file: Optional[Path] = typer.Option(None, "--config", "-c")) -> None:
+def collectors_uninstall(config_file: Path | None = typer.Option(None, "--config", "-c")) -> None:
     """Remove claudit hooks from ~/.claude/settings.json and restore original statusLine."""
     cfg = load_config(config_file)
     res = uninstall_collectors(cfg)
@@ -395,7 +409,7 @@ def config_init(
 
 
 @config_app.command("show")
-def config_show(config_file: Optional[Path] = typer.Option(None, "--config", "-c")) -> None:
+def config_show(config_file: Path | None = typer.Option(None, "--config", "-c")) -> None:
     """Show effective claudit configuration."""
     cfg = load_config(config_file)
     console.print(

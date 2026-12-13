@@ -274,9 +274,8 @@ def classify_path(
             if re.search(pat, rel, re.IGNORECASE):
                 return "other"
 
-    is_known_code = (
-        resolve_language(p, cfg, repo_cfg) is not None
-        or (repo_cfg is not None and ext in repo_cfg.extra_code_extensions)
+    is_known_code = resolve_language(p, cfg, repo_cfg) is not None or (
+        repo_cfg is not None and ext in repo_cfg.extra_code_extensions
     )
 
     if not is_known_code:

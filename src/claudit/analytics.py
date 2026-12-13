@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 import math
 import sqlite3
 from typing import Any
@@ -123,7 +123,7 @@ def _compute_rate_limit_deltas(rows: list[sqlite3.Row]) -> dict[str, Any]:
                 daily_max_5h[day] = max(daily_max_5h[day], f5v)
                 if prev_5h is not None:
                     # Same window if reset timestamp is close (or value increased)
-                    same_win = (prev_5h_rst is None or r5 is None or abs(int(r5) - int(prev_5h_rst)) < 600)
+                    same_win = prev_5h_rst is None or r5 is None or abs(int(r5) - int(prev_5h_rst)) < 600
                     if same_win and f5v > prev_5h:
                         d = f5v - prev_5h
                     elif not same_win:
@@ -142,7 +142,7 @@ def _compute_rate_limit_deltas(rows: list[sqlite3.Row]) -> dict[str, Any]:
                 peak_7d = max(peak_7d, f7v)
                 daily_max_7d[day] = max(daily_max_7d[day], f7v)
                 if prev_7d is not None:
-                    same_win = (prev_7d_rst is None or r7 is None or abs(int(r7) - int(prev_7d_rst)) < 3600)
+                    same_win = prev_7d_rst is None or r7 is None or abs(int(r7) - int(prev_7d_rst)) < 3600
                     if same_win and f7v > prev_7d:
                         d = f7v - prev_7d
                     elif not same_win:
@@ -345,7 +345,7 @@ def get_overview(db: Database, flt: QueryFilter | None = None) -> dict[str, Any]
                 COALESCE(SUM(doc_added), 0) AS git_doc_added,
                 COALESCE(SUM(total_added), 0) AS git_total_added
             FROM git_commits
-            WHERE {' AND '.join(g_clauses)}
+            WHERE {" AND ".join(g_clauses)}
             """,
             g_params,
         ).fetchone()
@@ -368,15 +368,13 @@ def get_overview(db: Database, flt: QueryFilter | None = None) -> dict[str, Any]
                    COALESCE(SUM(prod_lines_added), 0) AS added,
                    COALESCE(SUM(prod_lines_churned), 0) AS churned
             FROM git_churn
-            WHERE {' AND '.join(c_clauses)}
+            WHERE {" AND ".join(c_clauses)}
             GROUP BY horizon_days
             """,
             c_params,
         ).fetchall()
         churn_by_h = {
-            int(r["horizon_days"]): _safe_div(r["churned"], r["added"])
-            for r in churn_rows
-            if r["added"] > 0
+            int(r["horizon_days"]): _safe_div(r["churned"], r["added"]) for r in churn_rows if r["added"] > 0
         }
 
         rl = _fetch_rate_limits(conn, flt)
@@ -584,7 +582,7 @@ def get_timeseries(
                 COALESCE(SUM(prod_added), 0) AS git_prod_added,
                 COALESCE(SUM(test_added), 0) AS git_test_added
             FROM git_commits
-            WHERE {' AND '.join(g_clauses)}
+            WHERE {" AND ".join(g_clauses)}
             GROUP BY bucket
             ORDER BY bucket
             """,
@@ -607,7 +605,7 @@ def get_timeseries(
             f"""
             SELECT snapshot_at, plugin_id, version, git_commit_sha, machine_id
             FROM plugin_snapshots
-            WHERE {' AND '.join(p_clauses)}
+            WHERE {" AND ".join(p_clauses)}
             ORDER BY snapshot_at
             """,
             p_params,
@@ -764,7 +762,7 @@ def get_timeseries(
             grouped_plugin_changes[day].append(f"{short_p}@{ver}")
 
     for day, changes in sorted(grouped_plugin_changes.items()):
-        label = ", ".join(changes[:3]) + (f" (+{len(changes)-3})" if len(changes) > 3 else "")
+        label = ", ".join(changes[:3]) + (f" (+{len(changes) - 3})" if len(changes) > 3 else "")
         annotations.append({"date": day, "kind": "plugin", "label": label, "details": changes})
 
     for r in ver_rows:
@@ -796,7 +794,7 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
         return None
     mx = sum(xs) / n
     my = sum(ys) / n
-    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
     dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
     dy = math.sqrt(sum((y - my) ** 2 for y in ys))
     if dx == 0 or dy == 0:
@@ -996,7 +994,7 @@ def get_plugin_impact(db: Database, flt: QueryFilter | None = None) -> dict[str,
                    MIN(snapshot_at) AS first_seen,
                    MAX(snapshot_at) AS last_seen
             FROM plugin_snapshots
-            WHERE {' AND '.join(p_clauses)}
+            WHERE {" AND ".join(p_clauses)}
             GROUP BY machine_id, plugin_id, version
             ORDER BY first_seen DESC, plugin_id
             """,
@@ -1035,7 +1033,7 @@ def get_plugin_impact(db: Database, flt: QueryFilter | None = None) -> dict[str,
                 f"""
                 SELECT DISTINCT substr(snapshot_at, 1, 10) AS d
                 FROM plugin_snapshots
-                WHERE {' AND '.join(p_clauses)}
+                WHERE {" AND ".join(p_clauses)}
                 ORDER BY d
                 """,
                 p_params,
@@ -1074,7 +1072,9 @@ def get_plugin_impact(db: Database, flt: QueryFilter | None = None) -> dict[str,
                         "temp_lines": ov["code"]["temp_lines_written"],
                         "survival_rate": ov["churn"]["claude_survival_rate"],
                         "waste_ratio": ov["efficiency"]["waste_ratio"],
-                        "tokens_per_surviving_prod_loc": ov["efficiency"]["weighted_tokens_per_surviving_prod_loc"],
+                        "tokens_per_surviving_prod_loc": ov["efficiency"][
+                            "weighted_tokens_per_surviving_prod_loc"
+                        ],
                         "tool_error_rate": ov["efficiency"]["tool_error_rate"],
                     }
                 )
@@ -1202,7 +1202,9 @@ def get_breakdowns(db: Database, flt: QueryFilter | None = None) -> dict[str, An
                     "total_lines": int(c.get("total_lines") or 0),
                     "survival_rate": _safe_div(survived, tracked),
                     "tokens_per_prod_loc": _safe_div(w_tok, survived if survived > 0 else prod),
-                    "tool_error_rate": _safe_div(int(c.get("tool_errors") or 0), int(c.get("tool_calls") or 0)),
+                    "tool_error_rate": _safe_div(
+                        int(c.get("tool_errors") or 0), int(c.get("tool_calls") or 0)
+                    ),
                 }
             )
         by_repo.sort(key=lambda x: x["weighted_tokens"], reverse=True)
@@ -1223,7 +1225,9 @@ def get_breakdowns(db: Database, flt: QueryFilter | None = None) -> dict[str, An
                     _weighted_tokens(int(r["inp"]), int(r["out_tok"]), int(r["cr_tok"]), int(r["cc_tok"])), 1
                 ),
                 "thinking_share": _safe_div(int(r["think_tok"]), int(r["out_tok"])),
-                "cache_hit_rate": _safe_div(int(r["cr_tok"]), int(r["inp"]) + int(r["cr_tok"]) + int(r["cc_tok"])),
+                "cache_hit_rate": _safe_div(
+                    int(r["cr_tok"]), int(r["inp"]) + int(r["cr_tok"]) + int(r["cc_tok"])
+                ),
             }
             for r in conn.execute(
                 f"""

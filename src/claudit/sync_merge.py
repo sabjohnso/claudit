@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 import gzip
 from pathlib import Path
@@ -272,10 +273,7 @@ def merge_databases(target_db: Database, source_paths: list[Path]) -> MergeStats
         try:
             conn.execute("ATTACH DATABASE ? AS src", (str(spath),))
             # Verify source has expected claudit tables
-            tables = {
-                r[0]
-                for r in conn.execute("SELECT name FROM src.sqlite_master WHERE type='table'")
-            }
+            tables = {r[0] for r in conn.execute("SELECT name FROM src.sqlite_master WHERE type='table'")}
             if "sessions" not in tables or "api_calls" not in tables:
                 raise ValueError(f"{spath} does not appear to be a valid claudit database")
 
@@ -285,13 +283,13 @@ def merge_databases(target_db: Database, source_paths: list[Path]) -> MergeStats
                         continue
                     cur = conn.execute(sql)
                     rc = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
-                    stats.rows_merged_by_table[table_name] = stats.rows_merged_by_table.get(table_name, 0) + rc
+                    stats.rows_merged_by_table[table_name] = (
+                        stats.rows_merged_by_table.get(table_name, 0) + rc
+                    )
             stats.sources_merged += 1
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 conn.execute("DETACH DATABASE src")
-            except Exception:
-                pass
             conn.close()
 
     return stats
@@ -331,6 +329,6 @@ def push_to_remote(
     with httpx.Client(timeout=timeout) as client:
         resp = client.post(url, content=payload, headers=headers)
         resp.raise_for_status()
-        data = resp.json()
+        data: dict[str, Any] = resp.json()
         data["uploaded_bytes"] = len(payload)
         return data
