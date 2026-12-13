@@ -453,7 +453,7 @@ def hash_code_line(normalized_line: str) -> str:
 # ---------------------------------------------------------------------------
 
 _HEREDOC_RE = re.compile(
-    r"(?P<cmd>[^\n]*?)\s*<<-?\s*['\"]?(?P<delim>[A-Za-z_][A-Za-z0-9_]*)['\"]?[^\n]*\n(?P<body>.*?)\n(?P=delim)(?:\s|$)",
+    r"(?P<cmd>[^\n]*?)\s*<<-?\s*['\"]?(?P<delim>[A-Za-z_][A-Za-z0-9_]*)['\"]?(?P<after>[^\n]*)\n(?P<body>.*?)\n(?P=delim)(?:\s|$)",
     re.DOTALL,
 )
 
@@ -506,12 +506,12 @@ def analyze_bash_command(command: str) -> TempBashAnalysis:
     # 1. Heredocs (e.g. `python3 - <<'EOF'`, `cat <<EOF > /tmp/foo.py`, etc.)
     if "<<" in command:
         for m in _HEREDOC_RE.finditer(command):
-            cmd_prefix = m.group("cmd")
+            cmd_line = f"{m.group('cmd')} {m.group('after')}"
             body = m.group("body")
-            is_tmp_redir = bool(re.search(r">\s*['\"]?(/tmp/|/var/tmp/|/dev/shm/)", cmd_prefix))
-            is_interp = bool(re.search(r"\b(python3?|bash|sh|node|ruby|perl|racket|ocaml)\b", cmd_prefix))
+            is_tmp_redir = bool(re.search(r">\s*['\"]?(/tmp/|/var/tmp/|/dev/shm/)", cmd_line))
+            is_interp = bool(re.search(r"\b(python3?|bash|sh|node|ruby|perl|racket|ocaml)\b", cmd_line))
             if is_tmp_redir or is_interp:
-                spec = _interp_to_spec(cmd_prefix)
+                spec = _interp_to_spec(cmd_line)
                 stats = strip_comments_and_extract_code_lines(body, spec)
                 if stats.code_lines > 0:
                     temp_lines += stats.code_lines
