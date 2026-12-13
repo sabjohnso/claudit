@@ -1,0 +1,31 @@
+[project]
+name = "claudit"
+version = "0.1.0"
+description = "Longitudinal auditing, telemetry, and ROI analytics for Claude Code across sessions, git repos, plugins, and machines"
+authors = [
+    { name = "Samuel B. Johnson", email = "sabjohnso@yahoo.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+    "rich>=15.0.0",
+    "typer>=0.29.3",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[project.scripts]
+claudit = "claudit.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.28,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

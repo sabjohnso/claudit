@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>claudit — Claude Code Telemetry & ROI</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --cyan: #39c5cf;
+      --yellow: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(13, 17, 23, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: 0.2px;
+    }
+    .brand span.badge {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .filters label {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    select, input[type="date"], button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+    button.primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 13px;
+    }
+    button.primary:hover { background: #388bfd; }
+    main { max-width: 1520px; margin: 0 auto; padding: 18px 20px 48px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 13px 15px;
+    }
+    .kpi .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+    .kpi .value { font-size: 23px; font-weight: 700; margin: 4px 0 3px; }
+    .kpi .sub { font-size: 12px; color: var(--muted); }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+      overflow-x: auto;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      color: var(--muted);
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .chart { width: 100%; height: 340px; }
+    .chart-tall { width: 100%; height: 420px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.clickable:hover { background: var(--surface-2); cursor: pointer; }
+    .pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .warn { color: var(--yellow); }
+    .cyan { color: var(--cyan); }
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: end;
+      margin-bottom: 12px;
+    }
+    pre.cmd {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      color: var(--cyan);
+    }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      claudit <span class="badge">Claude Code Longitudinal Audit</span>
+    </div>
+    <div class="filters">
+      <label>Machine
+        <select id="f-machine"><option value="">All machines</option></select>
+      </label>
+      <label>Repository
+        <select id="f-repo"><option value="">All repos</option></select>
+      </label>
+      <label>Model
+        <select id="f-model"><option value="">All models</option></select>
+      </label>
+      <label>Since
+        <input type="date" id="f-since" />
+      </label>
+      <label>Until
+        <input type="date" id="f-until" />
+      </label>
+      <label>Bucket
+        <select id="f-bucket">
+          <option value="day" selected>Daily</option>
+          <option value="week">Weekly</option>
+          <option value="month">Monthly</option>
+        </select>
+      </label>
+      <button class="primary" id="btn-refresh">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="kpi-grid" id="kpi-grid"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="trends">Trends &amp; Change-Points</button>
+      <button class="tab-btn" data-tab="correlations">Relationships &amp; Correlations</button>
+      <button class="tab-btn" data-tab="plugins">Plugins, Versions &amp; Models</button>
+      <button class="tab-btn" data-tab="waste">Repos, Waste &amp; Sessions</button>
+      <button class="tab-btn" data-tab="machines">Machines &amp; Multi-Host Sync</button>
+    </div>
+
+    <!-- TAB 1: TRENDS -->
+    <section id="tab-trends" class="tab-pane active">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Tokens &amp; Quota Burn Over Time <small>Dashed markers = plugin / Claude version changes</small></h3>
+          <div id="chart-tokens" class="chart"></div>
+        </div>
+        <div class="card">
+          <h3>Code Output Over Time <small>Prod vs Test vs Temp/Trash (comments &amp; blanks stripped)</small></h3>
+          <div id="chart-loc" class="chart"></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Survival, Cache Hit &amp; Tool Error Rates <small>Quality &amp; friction over time</small></h3>
+          <div id="chart-quality" class="chart"></div>
+        </div>
+        <div class="card">
+          <h3>Efficiency: Weighted Tokens per Surviving Prod LOC <small>Lower is better</small></h3>
+          <div id="chart-efficiency" class="chart"></div>
+        </div>
+      </div>
+      <div class="card" id="card-ratelimit">
+        <h3>Usage Limit Consumption (5h &amp; 7d Windows) <small>Captured via opt-in statusLine tap (`claudit collectors install`)</small></h3>
+        <div id="chart-ratelimits" class="chart"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CORRELATIONS -->
+    <section id="tab-correlations" class="tab-pane">
+      <div class="card">
+        <div class="controls-row">
+          <label>Granularity
+            <select id="c-gran">
+              <option value="session" selected>Per Session</option>
+              <option value="day">Per Day</option>
+            </select>
+          </label>
+          <label>X Axis
+            <select id="c-x"></select>
+          </label>
+          <label>Y Axis
+            <select id="c-y"></select>
+          </label>
+          <label>Color By
+            <select id="c-color">
+              <option value="repo" selected>Repository</option>
+              <option value="model">Model</option>
+              <option value="machine_id">Machine</option>
+              <option value="claude_version">Claude Version</option>
+            </select>
+          </label>
+        </div>
+        <div id="chart-scatter" class="chart-tall"></div>
+      </div>
+      <div class="card">
+        <h3>Strongest Metric Correlations <small>Click any row to plot X vs Y above</small></h3>
+        <div class="table-wrap">
+          <table id="tbl-corr">
+            <thead><tr><th>Metric X</th><th>Metric Y</th><th class="num">Pearson r</th><th class="num">Samples (n)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PLUGINS & MODELS -->
+    <section id="tab-plugins" class="tab-pane">
+      <div class="card">
+        <h3>Plugin Release Era Comparison <small>Performance between plugin update boundaries</small></h3>
+        <div class="table-wrap">
+          <table id="tbl-eras">
+            <thead>
+              <tr>
+                <th>Era</th><th>Plugins Updated</th><th class="num">Sessions</th>
+                <th class="num">Weighted Tok</th><th class="num">Prod LOC</th><th class="num">Temp LOC</th>
+                <th class="num">Survival</th><th class="num">Waste</th><th class="num">Tok / Prod LOC</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Models &amp; Effort Levels</h3>
+          <div class="table-wrap">
+            <table id="tbl-models">
+              <thead>
+                <tr>
+                  <th>Model</th><th>Effort</th><th class="num">Calls</th><th class="num">Subagent</th>
+                  <th class="num">Output</th><th class="num">Thinking %</th><th class="num">Cache Hit</th><th class="num">Weighted</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Claude Code Versions</h3>
+          <div class="table-wrap">
+            <table id="tbl-cc-versions">
+              <thead>
+                <tr><th>Version</th><th>First Seen</th><th class="num">Sessions</th><th class="num">Calls</th><th class="num">Cache Hit</th><th class="num">Weighted Tok</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Plugin Version History</h3>
+        <div class="table-wrap">
+          <table id="tbl-plugins">
+            <thead>
+              <tr><th>Plugin</th><th>Version</th><th>Commit</th><th>Machine</th><th>First Seen</th><th>Enabled</th><th>Source</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: REPOS, WASTE & SESSIONS -->
+    <section id="tab-waste" class="tab-pane">
+      <div class="grid-2">
+        <div class="card">
+          <h3>Repositories Breakdown</h3>
+          <div class="table-wrap">
+            <table id="tbl-repos">
+              <thead>
+                <tr>
+                  <th>Repo</th><th class="num">Sessions</th><th class="num">Weighted Tok</th>
+                  <th class="num">Prod</th><th class="num">Test</th><th class="num">Temp</th>
+                  <th class="num">Survival</th><th class="num">Tok/Prod</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Temporary / Throwaway Code Breakdown</h3>
+          <div id="chart-temp" class="chart"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Top Sessions (by Weighted Token Consumption)</h3>
+        <div class="table-wrap">
+          <table id="tbl-sessions">
+            <thead>
+              <tr>
+                <th>Date</th><th>Machine</th><th>Repo</th><th>Model</th>
+                <th class="num">Weighted Tok</th><th class="num">Prod</th><th class="num">Test</th>
+                <th class="num">Temp</th><th class="num">Survival</th><th class="num">Tool Err</th><th class="num">5h Δ%</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: MACHINES -->
+    <section id="tab-machines" class="tab-pane">
+      <div class="card">
+        <h3>Aggregated Machines</h3>
+        <div class="table-wrap">
+          <table id="tbl-machines">
+            <thead>
+              <tr><th>Machine ID</th><th>Hostname</th><th>OS</th><th>Last Sync</th><th class="num">Sessions</th><th class="num">API Calls</th><th class="num">Weighted Tok</th><th class="num">Rate-Limit Samples</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>How to Aggregate Additional Machines</h3>
+        <p style="color: var(--muted); margin-top: 0;">
+          Run <code>claudit sync</code> locally on each machine, then either push directly over HTTP to this dashboard or merge SQLite files over SSH/rsync:
+        </p>
+        <pre class="cmd"># Option A: Push directly from another machine to this server
+uv run claudit sync --push   # with remote.url = "http://&lt;this-host&gt;:8420" in ~/.config/claudit/config.toml
+# or one-shot:
+uv run claudit push --to http://&lt;this-host&gt;:8420 --token &lt;optional-token&gt;
+
+# Option B: Copy SQLite DB from another machine and merge idempotently
+scp other-host:~/.local/share/claudit/claudit.db /tmp/other.db
+uv run claudit merge /tmp/other.db</pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PLOT_LAYOUT = {
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      font: { color: "#e6edf3", size: 11 },
+      margin: { t: 24, r: 24, b: 44, l: 56 },
+      xaxis: { gridcolor: "#21262d", zerolinecolor: "#30363d" },
+      yaxis: { gridcolor: "#21262d", zerolinecolor: "#30363d" },
+      legend: { orientation: "h", y: 1.12, x: 0 },
+    };
+
+    const METRIC_LABELS = {
+      weighted_tokens: "Weighted Tokens",
+      output_tokens: "Output Tokens",
+      thinking_share: "Thinking Share",
+      cache_hit_rate: "Cache Hit Rate",
+      subagent_share: "Subagent Token Share",
+      prod_lines: "Prod LOC Written",
+      test_lines: "Test LOC Written",
+      temp_lines: "Temp / Trash LOC",
+      total_lines: "Total Lines Written",
+      survived_lines: "Surviving Lines",
+      survival_rate: "Code Survival Rate",
+      waste_ratio: "Waste Ratio",
+      tool_error_rate: "Tool Error Rate",
+      five_hour_delta_pct: "5h Quota Δ%",
+      seven_day_delta_pct: "7d Quota Δ%",
+    };
+
+    function fmtNum(v) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      const a = Math.abs(v);
+      if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+      if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+      if (a >= 1e3) return (v / 1e3).toFixed(1) + "K";
+      return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    }
+    function fmtPct(v) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      return (v * 100).toFixed(1) + "%";
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    function queryParams(extra = {}) {
+      const p = new URLSearchParams();
+      const m = document.getElementById("f-machine").value;
+      const r = document.getElementById("f-repo").value;
+      const mo = document.getElementById("f-model").value;
+      const s = document.getElementById("f-since").value;
+      const u = document.getElementById("f-until").value;
+      if (m) p.append("machine", m);
+      if (r) p.append("repo", r);
+      if (mo) p.append("model", mo);
+      if (s) p.append("since", s);
+      if (u) p.append("until", u);
+      for (const [k, v] of Object.entries(extra)) if (v) p.append(k, v);
+      return p.toString();
+    }
+
+    let corrData = null;
+
+    async function loadFilters() {
+      const res = await fetch("/api/filters").then(r => r.json());
+      const fm = document.getElementById("f-machine");
+      fm.innerHTML = '<option value="">All machines (' + res.machines.length + ')</option>' +
+        res.machines.map(m => `<option value="${esc(m.machine_id)}">${esc(m.machine_id)}</option>`).join("");
+      const fr = document.getElementById("f-repo");
+      fr.innerHTML = '<option value="">All repos (' + res.repos.length + ')</option>' +
+        res.repos.map(r => `<option value="${esc(r.repo_key)}">${esc(r.display_name)} (${r.sessions})</option>`).join("");
+      const fmo = document.getElementById("f-model");
+      fmo.innerHTML = '<option value="">All models (' + res.models.length + ')</option>' +
+        res.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+    }
+
+    function renderKPIs(ov) {
+      const tok = ov.tokens, code = ov.code, churn = ov.churn, eff = ov.efficiency, rl = ov.rate_limits;
+      const cards = [
+        {
+          label: "Weighted Tokens",
+          value: fmtNum(tok.weighted),
+          sub: `Total ${fmtNum(tok.total)} · Out ${fmtNum(tok.output)} · Think ${fmtPct(tok.thinking_share)}`,
+        },
+        {
+          label: "Cache & Subagents",
+          value: fmtPct(tok.cache_hit_rate),
+          sub: `Cache hit · Subagent share ${fmtPct(tok.subagent_share)} · ${ov.compactions} compactions`,
+        },
+        {
+          label: "Usage Limits (5h / 7d)",
+          value: rl.samples > 0 ? `${rl.total_5h_delta_pct.toFixed(0)}% / ${rl.total_7d_delta_pct.toFixed(0)}%` : "No samples yet",
+          sub: rl.samples > 0
+            ? `Peak 5h ${rl.peak_5h_pct ?? "—"}% · Peak 7d ${rl.peak_7d_pct ?? "—"}% · Avg ctx ${rl.avg_context_pct ?? "—"}%`
+            : `Run 'claudit collectors install' to track live limits`,
+        },
+        {
+          label: "Prod / Test LOC Written",
+          value: `<span class="pos">${fmtNum(code.prod_lines_written)}</span> / <span class="cyan">${fmtNum(code.test_lines_written)}</span>`,
+          sub: `Total raw ${fmtNum(code.total_lines_written)} · Git landed +${fmtNum(code.git_prod_added)} prod`,
+        },
+        {
+          label: "Temporary / Trash LOC",
+          value: `<span class="warn">${fmtNum(code.temp_lines_written)}</span>`,
+          sub: `${code.temp_script_events} temp scripts · Waste ratio ${fmtPct(eff.waste_ratio)}`,
+        },
+        {
+          label: "Code Survival & Churn",
+          value: fmtPct(churn.claude_survival_rate),
+          sub: `HEAD survival (${churn.claude_lines_survived}/${churn.claude_lines_tracked}) · Git 7d/30d churn ${fmtPct(churn.git_churn_7d)} / ${fmtPct(churn.git_churn_30d)}`,
+        },
+        {
+          label: "Tokens / Surviving Prod LOC",
+          value: fmtNum(eff.weighted_tokens_per_surviving_prod_loc),
+          sub: `Tool error ${fmtPct(eff.tool_error_rate)} · Read:Write ${eff.read_to_write_ratio != null ? eff.read_to_write_ratio.toFixed(1) + "x" : "—"}`,
+        },
+      ];
+      document.getElementById("kpi-grid").innerHTML = cards.map(c => `
+        <div class="kpi">
+          <div class="label">${c.label}</div>
+          <div class="value">${c.value}</div>
+          <div class="sub">${c.sub}</div>
+        </div>
+      `).join("");
+    }
+
+    function annotationShapes(annotations, dates) {
+      if (!dates.length) return { shapes: [], annots: [] };
+      const minD = dates[0], maxD = dates[dates.length - 1];
+      const shapes = [], annots = [];
+      for (const a of annotations || []) {
+        if (a.date < minD || a.date > maxD) continue;
+        const color = a.kind === "plugin" ? "#bc8cff" : "#39c5cf";
+        shapes.push({
+          type: "line", x0: a.date, x1: a.date, y0: 0, y1: 1, yref: "paper",
+          line: { color, width: 1, dash: "dot" },
+        });
+        annots.push({
+          x: a.date, y: 1.0, yref: "paper", text: a.label, showarrow: false,
+          textangle: -45, font: { size: 9, color }, xanchor: "left", yanchor: "top",
+        });
+      }
+      return { shapes: shapes.slice(-16), annots: annots.slice(-10) };
+    }
+
+    function renderTrends(ts) {
+      const s = ts.series || [];
+      const x = s.map(d => d.bucket);
+      const { shapes, annots } = annotationShapes(ts.annotations, x);
+
+      Plotly.newPlot("chart-tokens", [
+        { x, y: s.map(d => d.weighted_tokens), name: "Weighted Tokens", type: "bar", marker: { color: "#58a6ff" } },
+        { x, y: s.map(d => d.output_tokens), name: "Output Tokens", type: "scatter", mode: "lines+markers", line: { color: "#3fb950" } },
+        { x, y: s.map(d => d.thinking_tokens), name: "Thinking Tokens", type: "scatter", mode: "lines", line: { color: "#bc8cff", dash: "dash" } },
+      ], { ...PLOT_LAYOUT, shapes, annotations: annots }, { responsive: true });
+
+      Plotly.newPlot("chart-loc", [
+        { x, y: s.map(d => d.prod_lines), name: "Prod Written", type: "bar", marker: { color: "#3fb950" } },
+        { x, y: s.map(d => d.test_lines), name: "Test Written", type: "bar", marker: { color: "#39c5cf" } },
+        { x, y: s.map(d => d.temp_lines), name: "Temp/Trash", type: "bar", marker: { color: "#d29922" } },
+        { x, y: s.map(d => d.git_prod_added), name: "Git Landed Prod", type: "scatter", mode: "lines+markers", line: { color: "#f0f6fc" } },
+      ], { ...PLOT_LAYOUT, barmode: "stack", shapes }, { responsive: true });
+
+      Plotly.newPlot("chart-quality", [
+        { x, y: s.map(d => d.survival_rate != null ? d.survival_rate * 100 : null), name: "Code Survival %", type: "scatter", mode: "lines+markers", line: { color: "#3fb950" } },
+        { x, y: s.map(d => d.cache_hit_rate != null ? d.cache_hit_rate * 100 : null), name: "Cache Hit %", type: "scatter", mode: "lines+markers", line: { color: "#58a6ff" } },
+        { x, y: s.map(d => d.tool_error_rate != null ? d.tool_error_rate * 100 : null), name: "Tool Error %", type: "scatter", mode: "lines+markers", line: { color: "#f85149" } },
+      ], { ...PLOT_LAYOUT, yaxis: { ...PLOT_LAYOUT.yaxis, range: [0, 105], ticksuffix: "%" }, shapes }, { responsive: true });
+
+      Plotly.newPlot("chart-efficiency", [
+        { x, y: s.map(d => d.weighted_tokens_per_prod_loc), name: "Weighted Tok / Prod LOC", type: "scatter", mode: "lines+markers", fill: "tozeroy", line: { color: "#d29922" } },
+      ], { ...PLOT_LAYOUT, shapes, annotations: annots }, { responsive: true });
+
+      const hasRL = s.some(d => d.five_hour_delta_pct > 0 || d.max_5h_pct != null || d.max_7d_pct != null);
+      if (hasRL) {
+        Plotly.newPlot("chart-ratelimits", [
+          { x, y: s.map(d => d.five_hour_delta_pct), name: "5h Quota Δ%", type: "bar", marker: { color: "#58a6ff" } },
+          { x, y: s.map(d => d.seven_day_delta_pct), name: "7d Quota Δ%", type: "bar", marker: { color: "#bc8cff" } },
+          { x, y: s.map(d => d.max_7d_pct), name: "Peak 7d %", type: "scatter", mode: "lines+markers", line: { color: "#f85149" } },
+          { x, y: s.map(d => d.avg_context_pct), name: "Avg Context %", type: "scatter", mode: "lines", line: { color: "#39c5cf", dash: "dot" } },
+        ], { ...PLOT_LAYOUT, yaxis: { ...PLOT_LAYOUT.yaxis, ticksuffix: "%" }, shapes }, { responsive: true });
+      } else {
+        document.getElementById("chart-ratelimits").innerHTML =
+          '<p style="color:var(--muted);padding:32px;text-align:center;">No live rate-limit samples recorded yet. Run <code>uv run claudit collectors install</code> to passively log Claude Code 5h/7d usage limits going forward.</p>';
+      }
+    }
+
+    function renderCorrelations(data) {
+      corrData = data;
+      const cx = document.getElementById("c-x");
+      const cy = document.getElementById("c-y");
+      const prevX = cx.value || "weighted_tokens";
+      const prevY = cy.value || "prod_lines";
+      const opts = data.metrics.map(m => `<option value="${m}">${METRIC_LABELS[m] || m}</option>`).join("");
+      cx.innerHTML = opts; cy.innerHTML = opts;
+      cx.value = data.metrics.includes(prevX) ? prevX : data.metrics[0];
+      cy.value = data.metrics.includes(prevY) ? prevY : data.metrics[5] || data.metrics[1];
+
+      const tbody = document.querySelector("#tbl-corr tbody");
+      tbody.innerHTML = (data.correlations || []).slice(0, 25).map(c => `
+        <tr class="clickable" data-x="${c.x}" data-y="${c.y}">
+          <td>${METRIC_LABELS[c.x] || c.x}</td>
+          <td>${METRIC_LABELS[c.y] || c.y}</td>
+          <td class="num ${c.r >= 0 ? "pos" : "neg"}">${c.r >= 0 ? "+" : ""}${c.r.toFixed(3)}</td>
+          <td class="num">${c.n}</td>
+        </tr>
+      `).join("");
+      tbody.querySelectorAll("tr").forEach(tr => tr.addEventListener("click", () => {
+        cx.value = tr.dataset.x;
+        cy.value = tr.dataset.y;
+        plotScatter();
+      }));
+      plotScatter();
+    }
+
+    function plotScatter() {
+      if (!corrData) return;
+      const mx = document.getElementById("c-x").value;
+      const my = document.getElementById("c-y").value;
+      const colorKey = document.getElementById("c-color").value;
+      const groups = {};
+      const xsAll = [], ysAll = [];
+      for (const pt of corrData.points || []) {
+        const vx = pt[mx], vy = pt[my];
+        if (vx == null || vy == null) continue;
+        xsAll.push(vx); ysAll.push(vy);
+        const g = pt[colorKey] || "all";
+        if (!groups[g]) groups[g] = { x: [], y: [], text: [] };
+        groups[g].x.push(vx);
+        groups[g].y.push(vy);
+        groups[g].text.push(`${pt.label}<br>${METRIC_LABELS[mx] || mx}: ${fmtNum(vx)}<br>${METRIC_LABELS[my] || my}: ${fmtNum(vy)}`);
+      }
+      const traces = Object.entries(groups).map(([name, g]) => ({
+        name, x: g.x, y: g.y, text: g.text, hoverinfo: "text+name",
+        type: "scatter", mode: "markers", marker: { size: 9, opacity: 0.85 },
+      }));
+      // Simple OLS trendline if >= 3 points
+      if (xsAll.length >= 3) {
+        const n = xsAll.length;
+        const meanX = xsAll.reduce((a, b) => a + b, 0) / n;
+        const meanY = ysAll.reduce((a, b) => a + b, 0) / n;
+        let num = 0, den = 0;
+        for (let i = 0; i < n; i++) { num += (xsAll[i] - meanX) * (ysAll[i] - meanY); den += (xsAll[i] - meanX) ** 2; }
+        if (den > 0) {
+          const slope = num / den, intercept = meanY - slope * meanX;
+          const minX = Math.min(...xsAll), maxX = Math.max(...xsAll);
+          traces.push({
+            name: "Trendline", x: [minX, maxX], y: [slope * minX + intercept, slope * maxX + intercept],
+            type: "scatter", mode: "lines", line: { color: "#f0f6fc", dash: "dash", width: 1.5 },
+          });
+        }
+      }
+      Plotly.newPlot("chart-scatter", traces, {
+        ...PLOT_LAYOUT,
+        xaxis: { ...PLOT_LAYOUT.xaxis, title: METRIC_LABELS[mx] || mx },
+        yaxis: { ...PLOT_LAYOUT.yaxis, title: METRIC_LABELS[my] || my },
+      }, { responsive: true });
+    }
+
+    function renderPluginsAndBreakdowns(plug, bd) {
+      document.querySelector("#tbl-eras tbody").innerHTML = (plug.eras || []).map(e => `
+        <tr>
+          <td>${esc(e.era_start)} → ${esc(e.era_end)}</td>
+          <td>${(e.plugins_changed || []).map(p => `<span class="pill">${esc(p)}</span>`).join(" ")}</td>
+          <td class="num">${e.sessions}</td>
+          <td class="num">${fmtNum(e.weighted_tokens)}</td>
+          <td class="num pos">${fmtNum(e.prod_lines)}</td>
+          <td class="num warn">${fmtNum(e.temp_lines)}</td>
+          <td class="num">${fmtPct(e.survival_rate)}</td>
+          <td class="num">${fmtPct(e.waste_ratio)}</td>
+          <td class="num">${fmtNum(e.tokens_per_surviving_prod_loc)}</td>
+        </tr>
+      `).join("") || '<tr><td colspan="9" style="color:var(--muted)">No plugin eras tracked yet.</td></tr>';
+
+      document.querySelector("#tbl-models tbody").innerHTML = (bd.by_model || []).map(m => `
+        <tr>
+          <td>${esc(m.model)}</td>
+          <td><span class="pill">${esc(m.effort)}</span></td>
+          <td class="num">${m.api_calls}</td>
+          <td class="num">${m.subagent_calls}</td>
+          <td class="num">${fmtNum(m.output_tokens)}</td>
+          <td class="num">${fmtPct(m.thinking_share)}</td>
+          <td class="num">${fmtPct(m.cache_hit_rate)}</td>
+          <td class="num">${fmtNum(m.weighted_tokens)}</td>
+        </tr>
+      `).join("");
+
+      document.querySelector("#tbl-cc-versions tbody").innerHTML = (plug.claude_versions || []).map(v => `
+        <tr>
+          <td><span class="pill">${esc(v.claude_version)}</span></td>
+          <td>${esc((v.first_seen || "").slice(0, 10))}</td>
+          <td class="num">${v.sessions}</td>
+          <td class="num">${v.api_calls}</td>
+          <td class="num">${fmtPct(v.cache_hit_rate)}</td>
+          <td class="num">${fmtNum(v.weighted_tokens)}</td>
+        </tr>
+      `).join("");
+
+      document.querySelector("#tbl-plugins tbody").innerHTML = (plug.plugins || []).map(p => `
+        <tr>
+          <td>${esc(p.plugin_id)}</td>
+          <td><span class="pill">${esc(p.version)}</span></td>
+          <td><code>${esc((p.git_commit_sha || "").slice(0, 8))}</code></td>
+          <td>${esc(p.machine_id)}</td>
+          <td>${esc((p.first_seen || "").slice(0, 10))}</td>
+          <td>${p.enabled ? '<span class="pos">yes</span>' : '<span class="neg">no</span>'}</td>
+          <td>${esc(p.source)}</td>
+        </tr>
+      `).join("");
+
+      document.querySelector("#tbl-repos tbody").innerHTML = (bd.by_repo || []).map(r => `
+        <tr>
+          <td title="${esc(r.repo_key)}">${esc(r.display_name)}</td>
+          <td class="num">${r.sessions}</td>
+          <td class="num">${fmtNum(r.weighted_tokens)}</td>
+          <td class="num pos">${fmtNum(r.prod_lines)}</td>
+          <td class="num cyan">${fmtNum(r.test_lines)}</td>
+          <td class="num warn">${fmtNum(r.temp_lines)}</td>
+          <td class="num">${fmtPct(r.survival_rate)}</td>
+          <td class="num">${fmtNum(r.tokens_per_prod_loc)}</td>
+        </tr>
+      `).join("");
+
+      const tr = bd.temp_reasons || [];
+      if (tr.length) {
+        Plotly.newPlot("chart-temp", [{
+          x: tr.map(t => t.reason),
+          y: tr.map(t => t.temp_lines),
+          type: "bar",
+          marker: { color: "#d29922" },
+          text: tr.map(t => `${t.events} events`),
+          textposition: "auto",
+        }], { ...PLOT_LAYOUT, yaxis: { ...PLOT_LAYOUT.yaxis, title: "Temp LOC" } }, { responsive: true });
+      } else {
+        document.getElementById("chart-temp").innerHTML = '<p style="color:var(--muted);padding:32px;text-align:center;">No temporary script events detected in this range.</p>';
+      }
+
+      document.querySelector("#tbl-sessions tbody").innerHTML = (bd.top_sessions || []).map(s => `
+        <tr>
+          <td>${esc((s.started_at || "").slice(0, 10))}</td>
+          <td>${esc(s.machine_id)}</td>
+          <td>${esc(s.repo)}</td>
+          <td><span class="pill">${esc(s.model)}</span></td>
+          <td class="num">${fmtNum(s.weighted_tokens)}</td>
+          <td class="num pos">${fmtNum(s.prod_lines)}</td>
+          <td class="num cyan">${fmtNum(s.test_lines)}</td>
+          <td class="num warn">${fmtNum(s.temp_lines)}</td>
+          <td class="num">${fmtPct(s.survival_rate)}</td>
+          <td class="num">${fmtPct(s.tool_error_rate)}</td>
+          <td class="num">${s.five_hour_delta_pct ? s.five_hour_delta_pct.toFixed(1) + "%" : "—"}</td>
+        </tr>
+      `).join("");
+
+      document.querySelector("#tbl-machines tbody").innerHTML = (bd.by_machine || []).map(m => `
+        <tr>
+          <td><strong>${esc(m.machine_id)}</strong></td>
+          <td>${esc(m.hostname)}</td>
+          <td>${esc(m.os_info)}</td>
+          <td>${esc((m.last_sync_at || "").replace("T", " ").slice(0, 19))}</td>
+          <td class="num">${m.sessions}</td>
+          <td class="num">${m.api_calls}</td>
+          <td class="num">${fmtNum(m.weighted_tokens)}</td>
+          <td class="num">${m.rate_limit_samples}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshAll() {
+      const bucket = document.getElementById("f-bucket").value;
+      const gran = document.getElementById("c-gran").value;
+      const q = queryParams();
+      const [ov, ts, corr, plug, bd] = await Promise.all([
+        fetch("/api/overview?" + q).then(r => r.json()),
+        fetch("/api/timeseries?" + queryParams({ bucket })).then(r => r.json()),
+        fetch("/api/correlations?" + queryParams({ granularity: gran })).then(r => r.json()),
+        fetch("/api/plugins?" + q).then(r => r.json()),
+        fetch("/api/breakdowns?" + q).then(r => r.json()),
+      ]);
+      renderKPIs(ov);
+      renderTrends(ts);
+      renderCorrelations(corr);
+      renderPluginsAndBreakdowns(plug, bd);
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        window.dispatchEvent(new Event("resize"));
+      });
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", refreshAll);
+    ["f-machine", "f-repo", "f-model", "f-since", "f-until", "f-bucket"].forEach(id => {
+      document.getElementById(id).addEventListener("change", refreshAll);
+    });
+    document.getElementById("c-gran").addEventListener("change", async () => {
+      const gran = document.getElementById("c-gran").value;
+      const corr = await fetch("/api/correlations?" + queryParams({ granularity: gran })).then(r => r.json());
+      renderCorrelations(corr);
+    });
+    ["c-x", "c-y", "c-color"].forEach(id => document.getElementById(id).addEventListener("change", plotScatter));
+
+    loadFilters().then(refreshAll);
+  </script>
+</body>
+</html>
